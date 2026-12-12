@@ -1,6 +1,6 @@
 # Coolify — Protocol.techsentinel.fr.
 # Stage 1 checks and builds the Vite app; stage 2 serves the static output with Nginx.
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /workspace/app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci --no-audit --no-fund
