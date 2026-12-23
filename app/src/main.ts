@@ -111,6 +111,7 @@ app.innerHTML = `
       <section class="story" aria-live="polite"></section>
       <section class="log"></section>
       <p class="hint"></p>
+      <p class="hint"><a href="/mentions-legales.html">Mentions légales et confidentialité</a></p>
     </main>
     <aside class="inspector" aria-live="off"></aside>
   </div>`;

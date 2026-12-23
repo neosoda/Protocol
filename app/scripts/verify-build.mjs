@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
  */
 const ALLOWED = [
   /^index\.html$/,
+  /^mentions-legales\.html$/,
   /^(favicon\.svg|site\.webmanifest|icon-(192|512)\.png|apple-touch-icon\.png|og\.png)$/,
   /^fonts\/(inter-[a-z-]+-var\.woff2|inter-OFL\.txt)$/,
   /^assets\/[A-Za-z0-9_.-]+\.(js|css|woff2)$/
