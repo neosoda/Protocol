@@ -16,30 +16,62 @@ type View = 'network' | 'sequence' | 'both';
 type Theme = 'light' | 'dark';
 const SPEEDS = [0.5, 1, 2] as const;
 
+// Query-driven embed avoids interfering with either application's hash router.
+const embedParams = new URLSearchParams(location.search);
+const embedded = window.parent !== window && embedParams.get('embed') === '1';
+const referrerOrigin = (() => { try { return document.referrer ? new URL(document.referrer).origin : null; } catch { return null; } })();
+const parentOrigin = (() => {
+  if (!embedded) return null;
+  const raw = embedParams.get('parentOrigin');
+  if (!raw) return referrerOrigin;
+  try {
+    const url = new URL(raw);
+    if (!['https:', 'http:'].includes(url.protocol) || url.origin !== raw) return null;
+    if (referrerOrigin && referrerOrigin !== raw) return null;
+    return raw;
+  } catch { return null; }
+})();
+if (embedded) document.documentElement.dataset.embed = 'true';
+
+function notifyParent(type: 'ready' | 'progress' | 'error', details: Record<string, unknown> = {}): void {
+  if (!embedded || !parentOrigin) return;
+  window.parent.postMessage({ source: 'network-observatory', version: 1, type, scenarioId: scenario.id, ...details }, parentOrigin);
+}
+
 const store = {
   get(key: string): string | null { try { return localStorage.getItem('observatory:' + key); } catch { return null; } },
   set(key: string, value: string): void { try { localStorage.setItem('observatory:' + key, value); } catch { /* private mode: stay usable */ } }
 };
 const readProgress = (): Record<string, number> => {
-  try { return JSON.parse(store.get('progress') ?? '{}') as Record<string, number>; } catch { return {}; }
+  try {
+    const parsed: unknown = JSON.parse(store.get('progress') ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const saved = parsed as Record<string, unknown>;
+    return Object.fromEntries(scenarios.map(s => {
+      const value = saved[s.id];
+      return [s.id, typeof value === 'number' && Number.isInteger(value)
+        ? Math.max(-1, Math.min(s.events.length - 1, value)) : -1];
+    }));
+  } catch { return {}; }
 };
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const prefersDark = matchMedia('(prefers-color-scheme: dark)');
 const savedLang = store.get('lang');
-setLang(savedLang === 'fr' || savedLang === 'en' ? savedLang : navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en');
-let theme: Theme = store.get('theme') === 'dark' ? 'dark' : store.get('theme') === 'light' ? 'light' : prefersDark.matches ? 'dark' : 'light';
+setLang(embedded && ['fr', 'en'].includes(embedParams.get('lang') ?? '') ? embedParams.get('lang') as Lang : savedLang === 'fr' || savedLang === 'en' ? savedLang : navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en');
+let theme: Theme = embedded && ['light', 'dark'].includes(embedParams.get('theme') ?? '') ? embedParams.get('theme') as Theme : store.get('theme') === 'dark' ? 'dark' : store.get('theme') === 'light' ? 'light' : prefersDark.matches ? 'dark' : 'light';
 let view: View = (['network', 'sequence', 'both'] as const).find(v => v === store.get('view')) ?? 'network';
 let speed: number = SPEEDS.find(s => String(s) === store.get('speed')) ?? 1;
 let progress = readProgress();
-let scenario: Scenario = findScenario(location.hash.slice(2)) ?? findScenario(store.get('last')) ?? scenarios[3];
+const requestedEmbeddedScenario = embedded ? embedParams.get('scenario') : null;
+let scenario: Scenario = embedded ? (findScenario(requestedEmbeddedScenario) ?? scenarios[3]) : (findScenario(location.hash.slice(2)) ?? findScenario(store.get('last')) ?? scenarios[3]);
 
 const app = document.getElementById('app')!;
 app.innerHTML = `
   <a class="skip" href="#stage" data-t="skip"></a>
   <header class="top">
     <button class="icon-btn rail-toggle" type="button" data-action="rail" aria-expanded="false">${icon(ui.menu)}</button>
-    <div class="brand">${mark}<span><strong data-t="brand"></strong><small data-t="brandTag"></small></span></div>
+    <div class="brand">${mark}<span class="brand-copy"><span class="brand-name"><strong data-t="brand"></strong><span class="brand-domain">.techsentinel.fr</span></span><small data-t="brandTag"></small></span></div>
     <div class="top-progress" role="img"><span class="tp-label" data-t="progress"></span><span class="tp-bar"><i></i></span><span class="tp-value"></span></div>
     <div class="top-actions">
       <div class="seg lang" role="group">
@@ -72,13 +104,14 @@ app.innerHTML = `
           <button class="play" type="button" data-action="play"></button>
           <button class="icon-btn" type="button" data-action="next">${icon(ui.next)}</button>
         </div>
-        <div class="scrub"><div class="ticks"></div><div class="scrub-track"><i></i></div></div>
+        <div class="scrub"><div class="ticks"></div><div class="scrub-track" role="slider" tabindex="0" aria-orientation="horizontal" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1"><i></i></div></div>
         <span class="counter"></span>
         <div class="seg speed" role="group">${SPEEDS.map(s => `<button type="button" data-speed="${s}">${s}×</button>`).join('')}</div>
       </section>
       <section class="story" aria-live="polite"></section>
       <section class="log"></section>
       <p class="hint"></p>
+      <p class="hint"><a href="/mentions-legales.html">Mentions légales et confidentialité</a></p>
     </main>
     <aside class="inspector" aria-live="off"></aside>
   </div>`;
@@ -116,6 +149,8 @@ function filterRail(query: string): void {
   const empty = app.querySelector<HTMLElement>('.rail-empty');
   if (empty) empty.hidden = matches !== 0;
 }
+let embedStarted = false;
+const visitedEmbedSteps = new Set<number>();
 
 function draw(frame: Frame): void {
   const event = scenario.events[frame.index];
@@ -130,6 +165,10 @@ function draw(frame: Frame): void {
     store.set('progress', JSON.stringify(progress));
     renderProgress();
   }
+  if (embedded && embedStarted && arrived && !visitedEmbedSteps.has(frame.index)) {
+    visitedEmbedSteps.add(frame.index);
+    notifyParent('progress', { step: visitedEmbedSteps.size, currentStep: frame.index + 1, totalSteps: scenario.events.length, complete: visitedEmbedSteps.size === scenario.events.length });
+  }
   const play = $<HTMLButtonElement>('.play');
   if (play.dataset.state !== String(frame.playing)) {
     play.dataset.state = String(frame.playing);
@@ -137,6 +176,9 @@ function draw(frame: Frame): void {
     play.setAttribute('aria-label', t(frame.playing ? 'pause' : 'play'));
   }
   $('.scrub-track i').style.width = `${(100 * frame.time / (frame.total || 1)).toFixed(2)}%`;
+  const track = $('.scrub-track');
+  track.setAttribute('aria-valuenow', String(frame.index + 1));
+  track.setAttribute('aria-valuetext', `${t('step')} ${frame.index + 1} ${t('of')} ${scenario.events.length}: ${tx(event.title)}`);
   if (frame.index !== shownIndex) {
     shownIndex = frame.index;
     $('.counter').textContent = `${t('step')} ${frame.index + 1} ${t('of')} ${scenario.events.length}`;
@@ -193,12 +235,13 @@ function renderLesson(): void {
     <button type="button" class="more" data-action="more" aria-expanded="false">${t('readMore')}</button>`;
   $('.ticks').innerHTML = scenario.events.map((e, i) =>
     `<button type="button" class="tick tone-${e.tone}" data-index="${i}" aria-label="${esc(`${t('step')} ${i + 1} : ${tx(e.title)}`)}" title="${esc(`${i + 1}. ${tx(e.title)}`)}"></button>`).join('');
+  $('.scrub-track').setAttribute('aria-valuemax', String(scenario.events.length));
 }
 
 function renderChrome(): void {
   document.documentElement.lang = lang();
   document.documentElement.dataset.theme = theme;
-  document.title = `${scenario.name} · ${t('brand')}`;
+  document.title = `${scenario.name} · Protocol.techsentinel.fr`;
   app.querySelectorAll<HTMLElement>('[data-t]').forEach(n => { n.textContent = t(n.dataset.t as Parameters<typeof t>[0]); });
   app.querySelectorAll<HTMLElement>('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang())));
   $('.lang').setAttribute('aria-label', t('language'));
@@ -222,16 +265,22 @@ function renderChrome(): void {
     b.setAttribute('aria-label', t(key));
     b.title = t(key);
   }
-  $('.scrub').setAttribute('aria-label', t('timeline'));
+  $('.scrub-track').setAttribute('aria-label', t('timeline'));
   $('.hint').textContent = t('shortcuts');
   $('.play').dataset.state = '';
 }
 
 function open(next: Scenario, keepPlace = false): void {
+  const previousTime = keepPlace ? player.frame().time : null;
   scenario = next;
   store.set('last', scenario.id);
-  if (location.hash !== `#/${scenario.id}`) history.replaceState(null, '', `#/${scenario.id}`);
+  if (!embedded && location.hash !== `#/${scenario.id}`) history.replaceState(null, '', `#/${scenario.id}`);
   shownIndex = -1;
+  // Changing the language must not erase the Campus visit history.
+  if (!keepPlace) {
+    embedStarted = false;
+    visitedEmbedSteps.clear();
+  }
   renderChrome();
   renderRail();
   renderLesson();
@@ -243,7 +292,8 @@ function open(next: Scenario, keepPlace = false): void {
   log.render(scenario, summaries);
   const slots = schedule(scenario.events, e => hops(scenario.topology, e));
   const seen = progress[scenario.id] ?? -1;
-  player.load(slots, keepPlace ? player.frame().index : seen >= scenario.events.length - 1 ? -1 : seen);
+  player.load(slots, embedded ? -1 : seen >= scenario.events.length - 1 ? -1 : seen, previousTime);
+  notifyParent('ready', { totalSteps: scenario.events.length });
 }
 
 
@@ -270,7 +320,7 @@ app.addEventListener('click', e => {
   }
   const button = target.closest<HTMLElement>('[data-action],[data-lang],[data-view],[data-speed],.tick');
   if (!button) return;
-  if (button.classList.contains('tick')) { player.replay(Number(button.dataset.index)); return; }
+  if (button.classList.contains('tick')) { embedStarted = true; player.replay(Number(button.dataset.index)); return; }
   if (button.dataset.lang) { setLang(button.dataset.lang as Lang); store.set('lang', lang()); open(scenario, true); return; }
   if (button.dataset.view && button.closest('.views')) { setView(button.dataset.view as View); return; }
   if (button.dataset.speed) {
@@ -283,10 +333,10 @@ app.addEventListener('click', e => {
   switch (button.dataset.action) {
     case 'theme': theme = theme === 'dark' ? 'light' : 'dark'; store.set('theme', theme); renderChrome(); break;
     case 'rail': setRail(!document.body.classList.contains('rail-open')); break;
-    case 'restart': player.seek(0); player.play(); break;
-    case 'previous': player.previous(); break;
-    case 'next': player.next(); break;
-    case 'play': player.toggle(); break;
+    case 'restart': embedStarted = true; player.seek(0); player.play(); break;
+    case 'previous': embedStarted = true; player.previous(); break;
+    case 'next': embedStarted = true; player.next(); break;
+    case 'play': embedStarted = true; player.toggle(); break;
     case 'more': {
       const open = $('.lesson').classList.toggle('is-open');
       button.setAttribute('aria-expanded', String(open));
@@ -302,6 +352,26 @@ function setView(next: View): void {
   renderChrome();
 }
 
+$('.scrub-track').addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const current = player.frame().index;
+  const last = scenario.events.length - 1;
+  let target: number | null = null;
+  switch (e.key) {
+    case 'ArrowRight': case 'ArrowUp': target = Math.min(last, current + 1); break;
+    case 'ArrowLeft': case 'ArrowDown': target = Math.max(0, current - 1); break;
+    case 'PageDown': target = Math.min(last, current + 5); break;
+    case 'PageUp': target = Math.max(0, current - 5); break;
+    case 'Home': target = 0; break;
+    case 'End': target = last; break;
+  }
+  if (target === null) return;
+  e.preventDefault();
+  e.stopPropagation(); // Do not also trigger document-level playback shortcuts.
+  embedStarted = true;
+  player.seekStep(target);
+});
+
 $('.scrub-track').addEventListener('pointerdown', e => {
   const track = e.currentTarget as HTMLElement;
   const seek = (x: number) => {
@@ -316,6 +386,7 @@ $('.scrub-track').addEventListener('pointerdown', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (embedded && !e.altKey && !e.ctrlKey && !e.metaKey) embedStarted = true;
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const target = e.target as HTMLElement;
   if (target.closest('input, textarea, select, [contenteditable]')) return;
@@ -331,14 +402,41 @@ document.addEventListener('keydown', e => {
 });
 
 addEventListener('hashchange', () => {
+  if (embedded) return;
   const next = findScenario(location.hash.slice(2));
   if (next && next !== scenario) open(next);
 });
 prefersDark.addEventListener('change', e => {
-  if (store.get('theme')) return;
+  if (embedded || store.get('theme')) return;
   theme = e.matches ? 'dark' : 'light';
   renderChrome();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) player.pause(); });
+if (embedded) {
+  window.addEventListener('message', e => {
+    if (e.source !== window.parent || !parentOrigin || e.origin !== parentOrigin) return;
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object' || msg.source !== 'sentinel-campus' || msg.version !== 1 || msg.scenarioId !== scenario.id) return;
+    switch (msg.type) {
+      case 'hello': notifyParent('ready', { totalSteps: scenario.events.length }); break;
+      case 'restore':
+        if (Array.isArray(msg.visited) && msg.visited.length <= scenario.events.length &&
+            msg.visited.every((step: unknown) => Number.isInteger(step) && (step as number) >= 1 && (step as number) <= scenario.events.length)) {
+          for (const step of msg.visited as number[]) visitedEmbedSteps.add(step - 1);
+        }
+        break;
+      case 'pause': player.pause(); break;
+      case 'play': embedStarted = true; player.play(); break;
+      case 'restart': embedStarted = true; player.seek(0); player.play(); break;
+      case 'theme':
+        if (msg.value === 'light' || msg.value === 'dark') { theme = msg.value; renderChrome(); }
+        break;
+      case 'lang':
+        if (msg.value === 'fr' || msg.value === 'en') { setLang(msg.value); open(scenario, true); }
+        break;
+    }
+  });
+}
 
 open(scenario);
+if (embedded && !findScenario(requestedEmbeddedScenario)) notifyParent('error', { code: 'unknown-scenario' });

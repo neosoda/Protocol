@@ -1,3 +1,36 @@
+## 10/11/2026 — Routage dynamique et revue des équipements (PR à valider)
+
+- **Branche** : `feat/routing-protocol-labs-20261110`, créée depuis `main` (`64cdcd3b29762c29f88c395c058200335cfbe970`).
+- **17 leçons prévues** : 14 existantes + **RIPv2**, **OSPFv2**, **BGP-4**, avec explications FR/EN et sous-parties interactives dans l’inspecteur. Catégorie « Routage dynamique ».
+- Paquets source `app/src/packets/routing.ts` : RIP Request/Response sur UDP 520 (multicast, metric 16), OSPF Hello/DBD/LSR/LSU/LSAck sur IP 89 (checksum OSPF + LSA Fletcher-16), BGP OPEN/KEEPALIVE/UPDATE/WITHDRAW sur TCP 179. Chemins calculés par le moteur SVG existant et résumé du journal enrichi.
+- **Topologies** : « Routeur de cœur » retiré des scénarios IP et ICMP (les étapes et TTL ont été ajustés). Les scènes de routage utilisent 3 routeurs Ethernet dessinés dans le style oblique 3D existant ; les adresses R1–R2 et R2–R3 sont valides sur leurs /30.
+- **Pédagogie** : `docs/LESSONS_ROUTING.md` (principes, cours, exercices corrigés, limites), RFC dans `docs/PROTOCOL_REFERENCES.md`.
+- **Tests ajoutés, NON exécutés** : invariants OSPF/RIP/BGP + topologies + E2E de présence des routeurs et inspecteurs. Important : ni typecheck, ni npm test, ni build, ni Playwright, ni revue en mouvement normal n’ont été exécutés ici. Aucune relance de GitHub Actions ni déploiement Coolify.
+- **Avant fusion** : `cd app && npm ci && npm run typecheck && npm test && npm run build && npm run test:e2e`. Vérifier manuellement FR/EN, les 17 animations (notamment TCP/DHCP historiques, BGP route withdrawals, OSPF LSA et l’illustration des routeurs) en 1440/768/390 px ; tester l’iframe Campus et son paramètre `scenario=ospf`. Suivre `docs/RELEASE_GATES.md`.
+
+---
+
+## 06/11/2026 — Fusion de l'intégration Network Observatory
+
+- **PR #9 fusionnée dans main** par squash : `9f018a62e67c92c6ad2e586a8de715a1dbc96a4a`.
+- Le code est fusionné mais la recette npm, Playwright, accessibilité et le déploiement Coolify restent **non vérifiés** ; GitHub Actions non réactivées.
+- Prochaine étape : déployer Protocol puis reconstruire Sentinel Campus avec `VITE_PROTOCOL_EMBED_BASE_URL=https://protocol.techsentinel.fr/`, sans fragment `#/`. Vérifier le laboratoire HTTP dans M090 en navigateur.
+- Les mentions « PR brouillon / non fusionnée » ci-dessous décrivent l'état antérieur à cette fusion.
+
+---
+
+## 06/11/2026 — Intégration embarquée Sentinel Campus (branche non fusionnée)
+
+- **PR #9 (brouillon)** : https://github.com/neosoda/Protocol/pull/9. Ne pas fusionner avant recette.
+- **Base** : `main` au commit `a0b5524e91bc452812556e890b275820434813b0`. Branche : `feat/campus-embed-bridge-20261106`.
+- **Implémenté en source** : mode `?embed=1&scenario=http`, paramètres langue/thème, disposition iframe sans changement du moteur SVG ni des 14 scénarios, messages `ready/progress`, commandes `hello/restore/pause/play/restart/theme/lang`, filtrage origine + fenêtre + ID/version.
+- **Respect des étapes** : seules les étapes distinctes effectivement arrivées sont comptabilisées ; saut à la dernière étape insuffisant pour achever la simulation. Restauration des étapes déjà consultées fournie par Campus.
+- **Tests ajoutés** : `app/tests/e2e/embed.spec.ts` ; documentation `docs/EMBED_CAMPUS.md`.
+- **Vérification manquante** : `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, Playwright desktop/mobile, revue WCAG, et recette Docker/Coolify **non exécutés** depuis l'environnement GitHub distant.
+- **Suite** : exécuter toute la recette, corriger les éventuelles anomalies avant fusion, déployer le mode embarqué, puis activer Campus avec le domaine réel. GitHub Actions non réactivées.
+
+---
+
 # PROJECT HANDOFF — Network Observatory v6 (2026-11-04)
 
 ## État

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
  */
 const ALLOWED = [
   /^index\.html$/,
+  /^mentions-legales\.html$/,
   /^(favicon\.svg|site\.webmanifest|icon-(192|512)\.png|apple-touch-icon\.png|og\.png)$/,
   /^fonts\/(inter-[a-z-]+-var\.woff2|inter-OFL\.txt)$/,
   /^assets\/[A-Za-z0-9_.-]+\.(js|css|woff2)$/
@@ -29,7 +30,7 @@ export async function verifyBuild(dist) {
     throw new Error('Unexpected build output: ' + JSON.stringify({ index: files.includes('index.html'), unexpected }));
   }
   const html = await readFile(join(dist, 'index.html'), 'utf8');
-  if (!html.includes('Network Observatory')) throw new Error('index.html is not the Network Observatory entry');
+  if (!html.includes('Protocol.techsentinel.fr')) throw new Error('index.html is not the Protocol.techsentinel.fr entry');
   const bundles = files.filter(path => /^assets\/.+\.js$/.test(path));
   if (bundles.length !== 1) throw new Error('Expected exactly one JS bundle, found ' + bundles.length);
   return files;
