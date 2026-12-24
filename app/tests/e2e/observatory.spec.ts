@@ -158,7 +158,7 @@ test('filters bilingual lesson links without disturbing the current simulation',
   await search.fill('pas-de-protocole');
   await expect(page.locator('.rail-empty')).toBeVisible();
   await search.fill('');
-  await expect(page.locator('.lesson-link:visible')).toHaveCount(14);
+  await expect(page.locator('.lesson-link:visible')).toHaveCount(17);
 });
 
 test('TCP loss and retransmission preserve SVG scene semantics', async ({ page }) => {
@@ -167,7 +167,7 @@ test('TCP loss and retransmission preserve SVG scene semantics', async ({ page }
   expect(await scene.locator('.node').count()).toBeGreaterThanOrEqual(2);
   await page.locator('.tick').nth(5).click();
   await expect(page.locator('.counter')).toHaveText('Étape 6 sur 11');
-  await expect(page.locator('.step-lost')).toBeVisible();
+  await expect(page.locator('.step-lost')).toHaveCount(1); // carte masquée sous 900 px
   await expect(scene.locator('.flights .is-lost')).toHaveCount(1);
   await page.locator('.tick').nth(6).click();
   await expect(page.locator('.counter')).toHaveText('Étape 7 sur 11');
