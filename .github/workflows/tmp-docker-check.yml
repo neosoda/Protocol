@@ -1,0 +1,16 @@
+name: tmp-docker-check
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t protocol:check .
+      - run: |
+          docker run -d --name p -p 8080:80 protocol:check
+          for i in $(seq 20); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="app"'
