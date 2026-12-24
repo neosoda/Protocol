@@ -108,6 +108,8 @@ test('Packet X-Ray uses the actual byte offsets and is keyboard-accessible', asy
   const segment = page.locator('.xray-segment').first();
   const size = Number(await segment.getAttribute('data-size'));
   expect(size).toBeGreaterThan(0);
+  // Le pointeur resté sur un champ après le clic prioriserait son survol sur la sélection clavier.
+  await page.mouse.move(0, 0);
   await segment.focus();
   await page.keyboard.press('Enter');
   await expect(segment).toHaveAttribute('aria-pressed', 'true');
